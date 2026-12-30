@@ -38,6 +38,7 @@ help:
     @echo ""
     @echo "Usage:"
     @echo "  just                        默认:下载字体 + 编译全部"
+    @echo "  just install-typst          从 GitHub Release 安装最新版 Typst"
     @echo "  just fonts [FLAGS]          下载思源字体"
     @echo "    --no-link                   非软链接,直接下到本地 ./fonts"
     @echo "  just compile [FLAGS]        编译所有 .typ"
@@ -48,6 +49,49 @@ help:
     @echo "    --fonts                     同时清理 ./fonts"
     @echo ""
     @echo "Flags 可组合转发,e.g. just all --no-link -e example.typ"
+
+# 从 Typst 官方 GitHub Release 安装最新版
+typst_release := "https://github.com/typst/typst/releases/latest/download"
+
+[unix]
+install-typst:
+    #!/bin/sh
+    set -eu
+    case "$(uname -s)-$(uname -m)" in
+        Darwin-arm64) target=aarch64-apple-darwin ;;
+        Darwin-x86_64) target=x86_64-apple-darwin ;;
+        Linux-x86_64) target=x86_64-unknown-linux-musl ;;
+        Linux-aarch64|Linux-arm64) target=aarch64-unknown-linux-musl ;;
+        Linux-armv7l) target=armv7-unknown-linux-musleabi ;;
+        Linux-riscv64) target=riscv64gc-unknown-linux-gnu ;;
+        *) echo "不支持的平台：$(uname -sm)" >&2; exit 1 ;;
+    esac
+    tmp=$(mktemp -d)
+    trap 'rm -rf -- "$tmp"' EXIT
+    curl -fsSL "{{typst_release}}/typst-$target.tar.xz" -o "$tmp/typst.tar.xz"
+    tar -xJf "$tmp/typst.tar.xz" -C "$tmp" "typst-$target/typst"
+    bin="$HOME/.local/bin"
+    mkdir -p "$bin"
+    install -m 755 "$tmp/typst-$target/typst" "$bin/typst"
+    "$bin/typst" --version
+    if [ "$(command -v typst || :)" != "$bin/typst" ]; then echo "请将 $bin 放到 PATH 首位"; fi
+
+[windows]
+install-typst:
+    @$ErrorActionPreference = 'Stop'; \
+    $arch = switch ([Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()) { 'X64' { 'x86_64' } 'Arm64' { 'aarch64' } default { throw 'Unsupported architecture' } }; \
+    $name = "typst-$arch-pc-windows-msvc"; \
+    $bin = Join-Path $(if ($env:HOME) { $env:HOME } else { $HOME }) '.cargo\bin'; \
+    $tmp = New-Item -ItemType Directory -Path (Join-Path $env:TEMP ([guid]::NewGuid().ToString())); \
+    try { \
+        Invoke-WebRequest -UseBasicParsing -Uri "{{typst_release}}/$name.zip" -OutFile "$tmp/typst.zip"; \
+        Expand-Archive -LiteralPath "$tmp/typst.zip" -DestinationPath $tmp.FullName; \
+        New-Item -ItemType Directory -Force -Path $bin | Out-Null; \
+        Copy-Item -LiteralPath "$tmp/$name/typst.exe" -Destination $bin -Force; \
+        & "$bin/typst.exe" --version; \
+        if ($LASTEXITCODE -ne 0) { throw 'Typst verification failed' }; \
+        Write-Host "请确保 $bin 位于 PATH 首位"; \
+    } finally { Remove-Item -LiteralPath $tmp.FullName -Recurse -Force }
 
 # ── 构建全部(FLAGS 全量转发给 fonts 和 compile) ─
 [unix]
